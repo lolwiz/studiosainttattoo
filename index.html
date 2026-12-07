@@ -29,6 +29,7 @@ label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}
 .btn.g{background:#000;color:#fff}.btn.l{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn.ok{background:var(--ok)}.btn.bad{background:var(--bad)}.btn.s{padding:6px 10px;font-size:13px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+a.btn{text-decoration:none;display:inline-block}
 .hid{display:none!important}
 .vazio{color:var(--mut);font-size:14px;margin:8px 0}
 .muted{color:var(--mut);font-size:13px}
@@ -100,7 +101,6 @@ main{max-width:1300px;margin:0 auto;padding:16px 16px 20px}
 .at{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line)}
 .at:last-child{border-bottom:0}
 .at .h{font-weight:700;min-width:48px}
-a.btn{text-decoration:none;display:inline-block}
 .at .info{flex:1;min-width:0}
 .at .info b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .at .info small{color:var(--mut);display:block;font-size:12px}
@@ -334,7 +334,7 @@ footer.rod small{display:block;color:#888;font-size:11px;margin-top:8px;letter-s
         <div class="card"><h2>Por dia da semana</h2><div id="gSem"></div></div>
       </div>
       <div class="card"><h2>Faturamento por mês <span class="muted" id="tAnoMes"></span></h2><div id="gMes"></div></div>
-      <div class="card"><h2>Atendimentos <span class="muted" id="nAt"></span></h2><div class="tw"><table class="tc" id="tbAt"></table></div></div>
+      <div class="card"><h2>Atendimentos <span class="muted" id="nAt"></span><span class="muted dir">✏️ para editar</span></h2><div class="tw"><table class="tc" id="tbAt"></table></div></div>
     </section>
 
     <!-- ======= CAIXA ======= -->

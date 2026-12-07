@@ -1,6 +1,6 @@
 'use strict';
 /* =====================================================================
-   STUDIO SAINT TATTOO – Agenda e Financeiro  (site versão 10)
+   STUDIO SAINT TATTOO – Agenda e Financeiro  (site versão 11)
    Tudo roda no GitHub:
    - o site fica no GitHub Pages (repositório público)
    - os dados ficam num arquivo JSON num repositório PRIVADO, gravado pela
@@ -8,11 +8,12 @@
    - sem internet, tudo fica salvo no aparelho e sincroniza depois
    - a senha de acesso fica no arquivo config.js
    ===================================================================== */
-const SITE_VERSAO = 10;
+const SITE_VERSAO = 11;
 const ARQ_DADOS = 'saint-tattoo-dados.json';
 const K = { cfg: 'sst_cfg', db: 'sst_db', sess: 'sst_sess', hide: 'sst_hide', tab: 'sst_tab', wa: 'sst_wa' };
 const COLS = ['ag', 'serv', 'tax', 'cx', 'cfg', 'fp', 'fm'];
 const ST_ATIVOS = ['Pendente', 'Confirmado'];
+const ST_NOME = { Pendente: 'Pendente', Confirmado: 'Confirmado', Cancelado: 'Cancelado', Finalizado: 'Compareceu (pago)', Faltou: 'Não compareceu' };
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MES3 = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const DIAS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
@@ -113,7 +114,6 @@ const INFINITEPAY = {
   ac40:  { nome: 'Acima de R$ 40 mil/mês', t: [0.79, 2.79, 4.08, 4.65, 5.21, 5.77, 6.32, 6.87, 7.42, 7.96, 8.49, 9.03, 9.56] },
   ac80:  { nome: 'Acima de R$ 80 mil/mês', t: [0.75, 2.69, 3.94, 4.46, 4.98, 5.49, 5.99, 6.51, 6.99, 7.51, 7.99, 8.49, 8.99] }
 };
-/* aplica a tabela nas formas padrão (Pix grátis, Dinheiro e Permuta 0%). Não muda atendimentos já finalizados. */
 function aplicarInfinity(faixa) {
   const t = INFINITEPAY[faixa].t;
   const alvo = { 'tax-0': 0, 'tax-1': 0, 'tax-2': t[0], 'tax-15': 0 };
@@ -121,7 +121,6 @@ function aplicarInfinity(faixa) {
   for (const [id, taxa] of Object.entries(alvo)) { const r = DB.data.tax.find(x => x.id === id); if (r && !r.del) put('tax', { ...r, taxa }); }
   cfgSet('maquininha', { marca: 'InfinitePay', faixa });
 }
-/* 1ª vez: aplica o Plano Inicial sozinho (só depois de sincronizar, para não sobrescrever o que outro aparelho já ajustou) */
 function migrarInfinity() { if (cfgGet('maquininha', null)) return false; aplicarInfinity('ate20'); return true; }
 
 /* ---------------- cálculos ---------------- */
@@ -143,7 +142,6 @@ function calc(a, over = {}) {
 const passou = a => `${a.data}T${a.hora || '23:59'}` <= `${hoje()}T${agoraHM()}`;
 const emAberto = a => ST_ATIVOS.includes(a.status) && passou(a);
 const sinalRetido = a => (a.status === 'Faltou' || a.status === 'Cancelado') && num(a.sinal) > 0 && !a.sinalDev;
-/* receita reconhecida na data do atendimento */
 function receitas() {
   const out = [];
   for (const a of viva('ag')) {
@@ -174,13 +172,8 @@ function textoLembrete(a, modelo) {
     sessao: a.sessao ? ` – sessão ${a.sessao}${a.totalSessoes ? ' de ' + a.totalSessoes : ''}` : '', sinal: num(a.sinal) ? R(a.sinal) : '' };
   return String(modelo ?? cfgGet('msgLembrete', MSG_PADRAO)).replace(/\{(\w+)\}/g, (m, k) => k.toLowerCase() in map ? map[k.toLowerCase()] : m);
 }
-/* Abre o WhatsApp com o texto já escrito.
-   Celular: abre direto o app (whatsapp://send) – é o jeito que mantém o texto no iPhone.
-   Computador: usa api.whatsapp.com/send (app ou WhatsApp Web).
-   Além disso o texto é copiado, para colar caso o WhatsApp não preencha. */
 const ehCelular = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function foneWa(t) { let d = String(t || '').replace(/\D/g, ''); if (!d) return ''; if (d.length <= 11) d = '55' + d; return d; }
-/* Jeitos de abrir o WhatsApp (escolha salva em cada aparelho, pois cada um se comporta diferente) */
 const MODOS_WA = [
   ['auto', 'Automático'],
   ['app', 'App do WhatsApp (whatsapp://)'],
@@ -189,7 +182,6 @@ const MODOS_WA = [
   ['share', 'Compartilhar (escolher WhatsApp e o contato)']
 ];
 const modoWa = () => { const m = localStorage.getItem(K.wa) || 'auto'; return m === 'auto' ? (ehCelular() ? 'app' : 'web') : m; };
-/* tira caracteres invisíveis que alguns WhatsApp não aceitam no link */
 const textoLimpo = a => textoLembrete(a).replace(/[\uFE0E\uFE0F\u200D]/g, '').replace(/\r/g, '');
 function linkLembrete(a, modo) {
   const f = foneWa(a.tel); if (!f) return '';
@@ -204,8 +196,7 @@ async function copiarTexto(tx) {
   try { await navigator.clipboard.writeText(tx); return true; } catch (e) {}
   try { const ta = document.createElement('textarea'); ta.value = tx; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, tx.length); const ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
 }
-/* Janela "Lembrete pronto": funciona em qualquer aparelho.
-   1) Copiar a mensagem  2) Abrir a conversa (ou Compartilhar)  3) se o WhatsApp abrir vazio, é só Colar. */
+/* Janela "Lembrete pronto": 1) Copiar  2) Abrir conversa (ou Compartilhar)  3) se abrir vazio, Colar. */
 function enviarLembrete(a) {
   const tx = textoLimpo(a), f = foneWa(a.tel); if (!f) return;
   const m = modoWa(), lk = linkLembrete(a, m === 'share' ? (ehCelular() ? 'wame' : 'web') : m);
@@ -247,7 +238,6 @@ function renderLembretes() {
     </div>`;
   }).join('');
 }
-
 
 /* ---------------- sincronização GitHub ---------------- */
 let CFG = lerLS(K.cfg), TOKEN = null, syncando = false, syncDeNovo = false, syncErro = '', syncT = null;
@@ -346,8 +336,6 @@ function renderStatus() {
 }
 
 /* ---------------- acesso: senha (config.js) e configuração ---------------- */
-/* A senha fica no arquivo config.js. Ao trocar a senha lá, todos os aparelhos
-   precisam digitar a senha nova (a sessão "manter conectado" é anulada). */
 const SENHA = (typeof SENHA_DASHBOARD === 'string' ? SENHA_DASHBOARD : '').trim();
 async function hashSenha(s) { const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('saint|' + s)); return u8b64(new Uint8Array(h)); }
 function mostrar(id) { ['telaSetup', 'telaLogin', 'app'].forEach(t => $('#' + t).classList.toggle('hid', t !== id)); }
@@ -385,7 +373,7 @@ $('#fLogin').addEventListener('submit', async e => {
   if (dig !== SENHA) return er.textContent = 'Senha incorreta.';
   $('#lSenha').value = '';
   if ($('#lManter').checked) gravarLS(K.sess, JSON.stringify({ h: await hashSenha(SENHA) })); else localStorage.removeItem(K.sess);
-  if (CFG && CFG.enc && CFG.t == null) { // aparelho configurado numa versão antiga
+  if (CFG && CFG.enc && CFG.t == null) {
     try { CFG.t = JSON.parse(await decifrar(dig, CFG.enc)).t || ''; delete CFG.enc; gravarLS(K.cfg, CFG); }
     catch (x) { toast('Informe o token de novo para concluir a atualização. Seus dados continuam guardados.', 6000); return irSetup(); }
   }
@@ -452,7 +440,7 @@ function linhaAt(a, opt = {}) {
     ${opt.pagar ? `<button class="btn bad s" type="button" data-ac="pagar">💰 Pagar</button>` : `
     <button class="ib ok${fin ? ' on' : ''}" type="button" data-ac="ok" title="Compareceu" aria-label="Compareceu" ${trav ? 'disabled' : ''}>✓</button>
     <button class="ib bad${fal ? ' on' : ''}" type="button" data-ac="falta" title="Não compareceu" aria-label="Não compareceu" ${trav ? 'disabled' : ''}>✗</button>
-    <button class="ib" type="button" data-ac="edit" title="${fin ? 'Editar valores e pagamento' : 'Editar'}" aria-label="Editar" ${fal || canc ? 'disabled' : ''}>✏️</button>`}
+    <button class="ib" type="button" data-ac="edit" title="${fin ? 'Editar valores e pagamento' : 'Editar'}" aria-label="Editar">✏️</button>`}
   </div>`;
 }
 function renderAgenda() {
@@ -502,13 +490,13 @@ function renderAgenda() {
 }
 
 /* ---------- janela do dia ---------- */
-function abrirDia(dia, abrirConf) {
+function abrirDia(dia, abrirConf, modo) {
   const lst = doDia(dia);
   abrirModal(`<h3>📅 ${brCurto(dia)} – ${br(dia)}</h3>
     <p class="muted" style="margin-top:-6px">✓ compareceu · ✗ não compareceu · ✏️ editar</p>
     <div id="diaLst">${lst.length ? lst.map(a => linhaAt(a) + `<div class="confw" data-for="${a.id}"></div>`).join('') : '<p class="vazio">Nenhum atendimento neste dia.</p>'}</div>
     <div class="rod"><button class="btn g" type="button" data-novo="${dia}">➕ Novo agendamento neste dia</button></div>`, { tipo: 'dia', dia });
-  if (abrirConf) abrirConfirmacao(abrirConf);
+  if (abrirConf) abrirConfirmacao(abrirConf, modo);
 }
 const formasOrd = () => viva('tax').sort((x, y) => (x.ord ?? 99) - (y.ord ?? 99));
 function painelPagamento(a, modo) {
@@ -527,6 +515,9 @@ function painelPagamento(a, modo) {
     <div class="row fRest" style="margin-top:8px"><div><label>Pagamento do restante</label><select name="forma">${opt(a.forma || 'Pix')}</select></div></div>
     <div class="calcbox" data-prev></div>
     <div class="row" style="margin-top:10px"><button class="btn ok">💾 ${modo === 'edit' ? 'Salvar alterações' : 'Confirmar atendimento'}</button><button class="btn l" type="button" data-ac="fecharConf">Cancelar</button></div>
+    ${modo === 'edit' ? `<div class="row" style="margin-top:8px">
+      <button class="btn l" type="button" data-fullf="${a.id}">📝 Serviço, data, horário e cliente</button>
+      <button class="btn l" type="button" data-desf="${a.id}">↩️ Desfazer confirmação</button></div>` : ''}
   </form>`;
 }
 function lerPainel(f, a) {
@@ -563,10 +554,17 @@ function abrirConfirmacao(id, modo) {
     if (calc(a, o).cobrado <= 0 && !confirm('O valor cobrado está zerado. Confirmar mesmo assim?')) return;
     const novo = Object.assign({}, a, o, { status: 'Finalizado', txS: taxaDe(o.sinalForma), txR: taxaDe(o.forma), sinalData: a.sinalData || (num(o.sinal) > 0 ? a.data : '') });
     put('ag', novo); alterou();
-    toast('✅ Atendimento confirmado'); abrirDia(a.data);
+    toast(a.status === 'Finalizado' ? '💾 Valores atualizados' : '✅ Atendimento confirmado'); abrirDia(a.data);
   });
   atualizarPrev(f, a);
   f.querySelector('[name=total]').focus();
+  w.scrollIntoView({ block: 'nearest' });
+}
+function desfazerConfirmacao(id) {
+  const a = viva('ag').find(x => x.id === id); if (!a) return;
+  if (!confirm(`Desfazer a confirmação de ${a.cliente}?\n\nO atendimento volta para "Pendente" e sai do Financeiro e do Caixa até ser confirmado de novo. Os valores ficam guardados.`)) return;
+  put('ag', { ...a, status: 'Pendente' }); alterou();
+  toast('↩️ Confirmação desfeita'); abrirDia(a.data);
 }
 function marcarFalta(id) {
   const a = viva('ag').find(x => x.id === id); if (!a) return;
@@ -578,13 +576,15 @@ function marcarFalta(id) {
 
 /* ---------- formulário de agendamento ---------- */
 function clientesConhecidos() { const m = new Map(); for (const a of viva('ag').sort(ordAg)) if (a.cliente) m.set(norm(a.cliente), { nome: a.cliente, tel: a.tel || '' }); return [...m.values()]; }
-function abrirForm(id, dia) {
+function abrirForm(id, dia, completo) {
   const a = id ? viva('ag').find(x => x.id === id) : null;
-  if (a && a.status === 'Finalizado') { abrirDia(a.data); abrirConfirmacao(a.id, 'edit'); return; }
+  if (a && a.status === 'Finalizado' && !completo) { abrirDia(a.data, a.id, 'edit'); return; }
   const x = a || { data: dia || hoje(), hora: '', cliente: '', tel: '', servicos: [{ nome: viva('serv')[0]?.nome || 'Tatuagem', valor: viva('serv')[0]?.valor || 0 }], status: 'Pendente' };
   const tats = cfgGet('tatuadores', []);
   const formas = formasOrd();
+  const stats = [...new Set([x.status, 'Pendente', 'Confirmado', 'Cancelado'].filter(Boolean))];
   abrirModal(`<h3>${a ? '✏️ Editar agendamento' : '➕ Novo agendamento'}</h3>
+  ${a && a.status === 'Finalizado' ? '<p class="calcbox" style="margin-top:-4px">Este atendimento já foi pago. Os valores e o pagamento ficam iguais; para mudar valores use <b>Editar valores e pagamento</b>.</p>' : ''}
   <form id="fAg" autocomplete="off">
     <div class="row"><div><label for="agData">Data</label><input type="date" id="agData" value="${esc(x.data)}" required></div>
       <div><label for="agHora">Horário</label><input type="time" id="agHora" value="${esc(x.hora)}" required></div></div>
@@ -602,7 +602,7 @@ function abrirForm(id, dia) {
     <div class="row"><div><label for="agSinal">Sinal pago (R$)</label><input id="agSinal" inputmode="decimal" value="${num(x.sinal) ? nf(x.sinal) : ''}" placeholder="0,00"></div>
       <div><label for="agSinF">Forma do sinal</label><select id="agSinF"><option value="">—</option>${formas.map(t => `<option ${t.nome === x.sinalForma ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></div>
       <div><label for="agSinD">Data do sinal</label><input type="date" id="agSinD" value="${esc(x.sinalData || '')}"></div></div>
-    <div class="row" style="margin-top:8px"><div><label for="agSt">Status</label><select id="agSt">${['Pendente', 'Confirmado', 'Cancelado'].map(s => `<option ${s === x.status ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>
+    <div class="row" style="margin-top:8px"><div><label for="agSt">Status</label><select id="agSt">${stats.map(s => `<option value="${s}" ${s === x.status ? 'selected' : ''}>${esc(ST_NOME[s] || s)}</option>`).join('')}</select></div></div>
     <div class="f" style="margin-top:8px"><label for="agObs">Observação</label><input id="agObs" value="${esc(x.obs || '')}"></div>
     <div class="erro" id="agErro" aria-live="polite"></div>
     <div class="rod">${a ? '<button class="btn bad" type="button" id="agDel">🗑 Excluir</button>' : ''}<button class="btn l" type="button" data-ac="fechar">Cancelar</button><button class="btn g">💾 Salvar</button></div>
@@ -639,11 +639,13 @@ function abrirForm(id, dia) {
     const sinal = r2(num($('#agSinal').value));
     if (!$('#agCli').value.trim()) return er.textContent = 'Informe a cliente.';
     if (sinal > 0 && !$('#agSinF').value) return er.textContent = 'Escolha a forma de pagamento do sinal.';
+    const mudouSinal = !a || sinal !== r2(num(a.sinal)) || $('#agSinF').value !== (a.sinalForma || '');
     const rec = Object.assign({}, a || { id: uid(), criado: Date.now() }, {
       data: $('#agData').value, hora: $('#agHora').value, cliente: $('#agCli').value.trim(), tel: $('#agTel').value.trim(),
       servicos, tatuador: $('#agTat').value, regiao: $('#agReg').value.trim(), desc: $('#agDesc').value.trim(),
       sessao: $('#agSes').value.trim(), totalSessoes: $('#agTotS').value.trim(),
-      sinal, sinalForma: sinal > 0 ? $('#agSinF').value : '', sinalData: sinal > 0 ? ($('#agSinD').value || hoje()) : '', txS: sinal > 0 ? taxaDe($('#agSinF').value) : 0,
+      sinal, sinalForma: sinal > 0 ? $('#agSinF').value : '', sinalData: sinal > 0 ? ($('#agSinD').value || hoje()) : '',
+      txS: sinal > 0 ? (mudouSinal ? taxaDe($('#agSinF').value) : a.txS) : 0,
       status: $('#agSt').value, obs: $('#agObs').value.trim()
     });
     const choque = viva('ag').find(p => p.id !== rec.id && p.data === rec.data && p.hora === rec.hora && p.status !== 'Cancelado' && (!rec.tatuador || !p.tatuador || p.tatuador === rec.tatuador));
@@ -728,12 +730,13 @@ function renderFin() {
   $('#tAnoMes').textContent = ano ? `(${ano})` : '(todos os anos)';
   barrasV($('#gMes'), pm.map((x, i) => [MES3[i], r2(x)]));
   $('#nAt').textContent = `(${rows.length})`;
-  $('#tbAt').innerHTML = rows.length ? `<thead><tr><th>Data</th><th>Cliente</th><th>Serviço(s)</th><th>Tatuador</th><th>Pagamento</th><th class="n">Valor</th><th class="n">Desconto</th><th class="n">Sinal</th><th class="n">Taxa</th><th class="n">Líquido</th></tr></thead><tbody>` +
+  $('#tbAt').innerHTML = rows.length ? `<thead><tr><th>Data</th><th>Cliente</th><th>Serviço(s)</th><th>Tatuador</th><th>Pagamento</th><th class="n">Valor</th><th class="n">Desconto</th><th class="n">Sinal</th><th class="n">Taxa</th><th class="n">Líquido</th><th></th></tr></thead><tbody>` +
     rows.map(r => `<tr><td data-l="Data">${br(r.a.data)}</td><td data-l="Cliente"><b>${esc(r.a.cliente)}</b></td><td data-l="Serviço(s)">${esc(txtServ(r.a))}${r.tipo === 'ret' ? ' <span class="et sin">sinal retido</span>' : ''}</td><td data-l="Tatuador">${esc(r.a.tatuador || '—')}</td>
       <td data-l="Pagamento">${esc(r.tipo === 'ret' ? r.a.sinalForma : [r.c.sinal ? 'Sinal: ' + (r.a.sinalForma || '—') : '', r.c.rest > 0 ? r.a.forma : ''].filter(Boolean).join(' · ') || '—')}</td>
       <td class="n" data-l="Valor">${V(r.tipo === 'ret' ? r.c.sinal : r.c.bruto)}</td><td class="n" data-l="Desconto">${r.tipo === 'ret' ? '—' : V(r.c.desc)}</td><td class="n" data-l="Sinal">${V(r.c.sinal)}</td>
-      <td class="n" data-l="Taxa">${V(r.tipo === 'ret' ? r.c.taxaS : r.c.taxa)}</td><td class="n" data-l="Líquido"><b>${V(r.liq)}</b></td></tr>`).join('') +
-    `<tr class="tot"><td data-l="" colspan="9">Total</td><td class="n" data-l="Líquido">${V(liq)}</td></tr></tbody>` : '<tbody><tr><td class="vazio">Nenhum atendimento finalizado no período. Os atendimentos entram aqui quando você toca em ✓ na agenda.</td></tr></tbody>';
+      <td class="n" data-l="Taxa">${V(r.tipo === 'ret' ? r.c.taxaS : r.c.taxa)}</td><td class="n" data-l="Líquido"><b>${V(r.liq)}</b></td>
+      <td data-l=""><button class="ib" type="button" data-fe="${r.a.id}" title="Editar" aria-label="Editar">✏️</button></td></tr>`).join('') +
+    `<tr class="tot"><td data-l="" colspan="9">Total</td><td class="n" data-l="Líquido">${V(liq)}</td><td></td></tr></tbody>` : '<tbody><tr><td class="vazio">Nenhum atendimento finalizado no período. Os atendimentos entram aqui quando você toca em ✓ na agenda.</td></tr></tbody>';
 }
 function exportarCsv() {
   const L = [['Data', 'Hora', 'Cliente', 'Telefone', 'Servicos', 'Tatuador', 'Tipo', 'Forma sinal', 'Forma restante', 'Valor', 'Desconto', 'Sinal', 'Taxa', 'Liquido']];
@@ -785,7 +788,7 @@ function renderCaixa() {
   $('#tbCx').innerHTML = per.length ? `<thead><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th>Categoria</th><th>Forma</th><th class="n">Valor</th><th></th></tr></thead><tbody>` +
     per.map(m => `<tr><td data-l="Data">${br(m.data)}</td><td data-l="Tipo">${ic[m.tipo] || ''} ${m.tipo === 'saida' ? 'Saída' : m.tipo === 'ajuste' ? 'Ajuste' : 'Entrada'}</td><td data-l="Descrição">${m.auto ? '📅 ' : ''}${esc(m.desc)}</td><td data-l="Categoria">${esc(m.cat || '—')}</td><td data-l="Forma">${esc(m.forma || '—')}</td>
       <td class="n ${efeito(m) >= 0 ? 'pos' : 'neg'}" data-l="Valor"><b>${V(efeito(m))}</b></td>
-      <td data-l="">${m.auto ? `<button class="btn l s" type="button" data-dia="${m.a.data}">Ver na agenda</button>` : `<button class="ib" type="button" data-cxe="${m.id}" aria-label="Editar">✏️</button> <button class="ib bad" type="button" data-cxd="${m.id}" aria-label="Excluir">🗑</button>`}</td></tr>`).join('') +
+      <td data-l="">${m.auto ? `<button class="ib" type="button" data-fe="${m.a.id}" title="Editar" aria-label="Editar">✏️</button>` : `<button class="ib" type="button" data-cxe="${m.id}" aria-label="Editar">✏️</button> <button class="ib bad" type="button" data-cxd="${m.id}" aria-label="Excluir">🗑</button>`}</td></tr>`).join('') +
     `<tr class="tot"><td colspan="5" data-l="">Resultado do período</td><td class="n" data-l="Valor">${V(res)}</td><td></td></tr></tbody>` : '<tbody><tr><td class="vazio">Nenhum movimento no período.</td></tr></tbody>';
 }
 function catsCx() { const t = $('#cxTipo').value; opcoes($('#cxCat'), t === 'saida' ? CAT_SAIDA : t === 'entrada' ? CAT_ENTRADA : ['Conferência de saldo', 'Correção'], null, ''); }
@@ -850,11 +853,9 @@ function renderFrigo() {
     return `<button type="button" class="prod${cls}" data-fp="${p.id}"><b>${esc(p.nome)}</b><em>${p.gratis ? 'Grátis' : semPreco(p) ? '<span class="neg">⚠️ sem preço</span>' : V(p.preco)}</em><span>${p.controla ? `Estoque: ${q}` : '&nbsp;'}${CART[p.id] ? ` · 🛒 ${CART[p.id]}` : ''}</span></button>`;
   }).join('') || '<p class="vazio">Nenhum produto cadastrado.</p>';
   renderCarrinho();
-  // selects
   const cont = prods.filter(p => p.controla).map(p => [p.id, p.nome]);
   opcoes($('#frcProd'), cont, null, ''); opcoes($('#fraProd'), cont, null, '');
   infoAjuste();
-  // filtros de período
   const movs = viva('fm');
   const anos = new Set([new Date().getFullYear()]); movs.forEach(m => m.data && anos.add(+m.data.slice(0, 4)));
   const fA = $('#frfAno'), fM = $('#frfMes');
@@ -862,7 +863,6 @@ function renderFrigo() {
   else opcoes(fA, [...anos].sort((a, b) => b - a), null, 'Todos os anos');
   const ano = fA.value, mes = fM.value;
   const per = movs.filter(m => (!ano || String(m.data).startsWith(ano)) && (!mes || +String(m.data).slice(5, 7) === +mes)).sort((x, y) => (y.data + (y.hora || '')).localeCompare(x.data + (x.hora || '')));
-  // KPIs
   const saldo = r2(movs.filter(m => m.data <= hoje()).reduce((s, m) => s + efeitoFm(m), 0));
   const vendas = per.filter(m => m.tipo === 'venda');
   const vBruto = r2(vendas.reduce((s, m) => s + num(m.valor), 0)), vLiq = r2(vendas.reduce((s, m) => s + liqVenda(m), 0));
@@ -880,13 +880,11 @@ function renderFrigo() {
     <div class="kpi"><span>Resultado do período</span><b class="${res >= 0 ? 'pos' : 'neg'}">${V(res)}</b>${custoVend ? `<span>lucro estimado ${V(vLiq - custoVend)}</span>` : ''}</div>
     <div class="kpi"><span>Itens vendidos / cortesias</span><b>${qVend} / ${qCort}</b></div>
     <div class="kpi${nBaixo ? ' red' : ''}"><span>⚠️ Estoque baixo</span><b>${nBaixo}</b></div>`;
-  // tabela de estoque
   const ctrl = prods.filter(p => p.controla);
   const totEst = ctrl.reduce((s, p) => s + Math.max(0, est[p.id] || 0), 0);
   $('#tbEst').innerHTML = ctrl.length ? `<thead><tr><th>Produto</th><th class="n">Preço</th><th class="n">Estoque</th><th class="n">Mínimo</th><th>Situação</th><th class="n">Valor em estoque</th></tr></thead><tbody>` +
     ctrl.map(p => { const q = est[p.id] || 0; return `<tr class="${q <= num(p.min) ? 'baixo' : ''}"><td data-l="Produto"><b>${esc(p.nome)}</b></td><td class="n" data-l="Preço">${p.gratis ? 'Grátis' : semPreco(p) ? '<span class="neg">sem preço</span>' : V(p.preco)}</td><td class="n" data-l="Estoque"><b>${q}</b></td><td class="n" data-l="Mínimo">${num(p.min)}</td><td data-l="Situação">${situacao(p, q)}</td><td class="n" data-l="Valor em estoque">${p.gratis ? '—' : V(Math.max(0, q) * num(p.preco))}</td></tr>`; }).join('') +
     `<tr class="tot"><td data-l="">Total</td><td></td><td class="n" data-l="Unidades">${totEst}</td><td></td><td></td><td class="n" data-l="Valor">${V(ctrl.filter(p => !p.gratis).reduce((s, p) => s + Math.max(0, est[p.id] || 0) * num(p.preco), 0))}</td></tr></tbody>` : '<tbody><tr><td class="vazio">Nenhum produto com controle de estoque.</td></tr></tbody>';
-  // movimentos
   const rot = m => ({ inicial: '📋 Estoque inicial', compra: '📦 Entrada de estoque', ajuste: '⚖️ Contagem', perda: '🗑 Perda', entrada: '⬆️ Entrada', saida: '⬇️ Saída' }[m.tipo] || (num(m.valor) ? '🛒 Venda' : '🎁 Cortesia'));
   const itensTxt = m => (m.itens || []).map(it => `${m.tipo === 'ajuste' && it.q > 0 ? '+' : ''}${it.q}× ${esc(nomeProd(it))}`).join(', ');
   $('#nFr').textContent = `(${per.length})`;
@@ -896,7 +894,6 @@ function renderFrigo() {
       <td class="n ${ef > 0 ? 'pos' : ef < 0 ? 'neg' : ''}" data-l="Valor">${ef ? `<b>${V(ef)}</b>` : '—'}${m.tipo === 'venda' && num(m.tx) ? `<br><small class="muted">bruto ${V(m.valor)}</small>` : ''}</td>
       <td data-l=""><button class="ib bad" type="button" data-fmd="${m.id}" aria-label="Excluir">🗑</button></td></tr>`; }).join('') +
     `<tr class="tot"><td colspan="4" data-l="">Resultado do período</td><td class="n" data-l="Valor">${V(res)}</td><td></td></tr></tbody>` : '<tbody><tr><td class="vazio">Nenhum movimento no período.</td></tr></tbody>';
-  // lista de produtos (não atrapalha quem está digitando)
   const at = document.activeElement;
   if (!(at && at.closest && at.closest('#lstProd'))) {
     $('#lstProd').innerHTML = prods.map(p => `<div class="it" data-id="${p.id}">
@@ -957,6 +954,12 @@ function renderTudo(deSync) {
   renderAgenda(); renderLembretes(); renderFin(); renderCaixa(); renderFrigo(); renderCfg(); renderStatus();
   if (deSync && MODAL && MODAL.tipo === 'dia' && !$('#diaLst .conf')) abrirDia(MODAL.dia);
 }
+/* abre a edição de um atendimento de qualquer lugar (Financeiro, Caixa, agenda) */
+function editarAtendimento(id) {
+  const a = viva('ag').find(x => x.id === id); if (!a) return;
+  if (a.status === 'Finalizado') return abrirDia(a.data, a.id, 'edit');
+  abrirForm(a.id);
+}
 function montarApp() {
   $$('#abasTopo button, #abasBaixo button').forEach(b => b.addEventListener('click', () => irAba(b.dataset.t)));
   irAba(ABA);
@@ -972,7 +975,7 @@ function montarApp() {
   $('#calHoje').addEventListener('click', () => { calRef = new Date(); calRef.setDate(1); renderAgenda(); });
   $('#fab').addEventListener('click', () => abrirForm(null, hoje()));
   $('#btAgendar').addEventListener('click', () => abrirForm(null, hoje()));
-  // cliques gerais (agenda, modal, caixa)
+  // cliques gerais (agenda, modal, financeiro, caixa)
   document.addEventListener('click', e => {
     const t = e.target;
     if (t.closest('a.wa')) return;
@@ -984,6 +987,9 @@ function montarApp() {
     const lc = t.closest('[data-lconf]');
     if (lc) { const a = viva('ag').find(x => x.id === lc.dataset.lconf); if (a) { put('ag', { ...a, status: 'Confirmado' }); alterou(); toast(`👍 ${a.cliente} confirmado`); } return; }
     const led = t.closest('[data-led]'); if (led) return abrirForm(led.dataset.led);
+    const fe = t.closest('[data-fe]'); if (fe) return editarAtendimento(fe.dataset.fe);
+    const ff = t.closest('[data-fullf]'); if (ff) return abrirForm(ff.dataset.fullf, null, true);
+    const df = t.closest('[data-desf]'); if (df) return desfazerConfirmacao(df.dataset.desf);
     const novo = t.closest('[data-novo]'); if (novo) return abrirForm(null, novo.dataset.novo);
     if (t.closest('[data-ac="fechar"]')) return fecharModal();
     if (t.closest('[data-ac="fecharConf"]')) { t.closest('.confw').innerHTML = ''; return; }
@@ -996,7 +1002,7 @@ function montarApp() {
       if (ac.dataset.ac === 'pagar') return abrirDia(a.data, id);
       if (ac.dataset.ac === 'ok') { if (!noModal) return abrirDia(a.data, id); return abrirConfirmacao(id); }
       if (ac.dataset.ac === 'falta') return marcarFalta(id);
-      if (ac.dataset.ac === 'edit') { if (a.status === 'Finalizado') { if (!noModal) abrirDia(a.data); return abrirConfirmacao(id, 'edit'); } return abrirForm(id); }
+      if (ac.dataset.ac === 'edit') { if (a.status === 'Finalizado') { if (!noModal) return abrirDia(a.data, id, 'edit'); return abrirConfirmacao(id, 'edit'); } return abrirForm(id); }
     }
     if (linha && !ac && !t.closest('#modal')) return abrirDia(viva('ag').find(x => x.id === linha.dataset.id)?.data || hoje());
     const dia = t.closest('[data-dia]'); if (dia && !t.closest('#modal .conf')) return abrirDia(dia.dataset.dia);
@@ -1069,8 +1075,7 @@ function montarApp() {
     const g = n => row.querySelector(`[name=${n}]`);
     const nome = g('nome').value.trim(); if (!nome) return toast('O nome não pode ficar vazio.');
     put('fp', { ...p, nome, preco: r2(num(g('preco').value)), custo: r2(num(g('custo').value)), min: Math.max(0, parseInt(g('min').value) || 0), gratis: g('gratis').checked, controla: g('controla').checked });
-    const estrutural = e.target.type === 'checkbox';
-    if (estrutural) e.target.blur();
+    if (e.target.type === 'checkbox') e.target.blur();
     DB.pend++; salvarDB(); agendarSync(); toast('💾 Salvo');
     renderFrigo();
   });
